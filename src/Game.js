@@ -22,6 +22,8 @@ import { PostProcessing } from "./effects/PostProcessing.js";
 import { SpeedLines } from "./effects/SpeedLines.js";
 import { LightTrails } from "./effects/LightTrails.js";
 import { DriftSmoke } from "./effects/DriftSmoke.js";
+import { Confetti } from "./effects/Confetti.js";
+import { AudioManager } from "./core/AudioManager.js";
 import { CAR_VARIANTS } from "./player/carVariants.js";
 
 const KMH_PER_MPS = 3.6;
@@ -76,6 +78,8 @@ export class Game {
     this.speedLines = new SpeedLines(this.engine.camera);
     this.lightTrails = new LightTrails(this.engine.scene);
     this.driftSmoke = new DriftSmoke(this.engine.scene);
+    this.confetti = new Confetti(this.engine.scene);
+    this.audio = new AudioManager();
 
     this.debugHUD = new DebugHUD();
     this.minimap = new Minimap(this.track);
@@ -99,7 +103,16 @@ export class Game {
       onSelectEnvironment: (id) => this.stateStore.setEnvironmentPreset(id),
       getEnvironmentOptions: () => this.environment.getPresetOptions(),
       onOpenLeaderboard: () => this.stateStore.setUIScreen("LEADERBOARD"),
-      getLeaderboard: (trackId) => this.saveManager.getTrackLeaderboard(trackId)
+      getLeaderboard: (trackId) => this.saveManager.getTrackLeaderboard(trackId),
+      onResume: () => {
+        this.stateStore.togglePause();
+        this.audio.playUIClick();
+      },
+      onLeaveRace: () => {
+        this.audio.playUIClick();
+        this.leaveRace();
+      },
+      playUISound: () => this.audio.playUIClick()
     });
     this.setupEvents();
     this.driftSystem.setAssist(this.stateStore.getState().driftAssist);
@@ -150,8 +163,13 @@ export class Game {
     this.eventBus.on("flow:changed", (state) => {
       if (state.flow === GAME_FLOW_STATE.RACE_ACTIVE) {
         this.raceSession.resume();
-      } else if (state.flow === GAME_FLOW_STATE.RACE_PAUSED || state.flow === GAME_FLOW_STATE.RACE_FINISHED) {
+        this.screens.hide();
+      } else if (state.flow === GAME_FLOW_STATE.RACE_PAUSED) {
         this.raceSession.pause();
+        this.stateStore.setUIScreen("PAUSE");
+      } else if (state.flow === GAME_FLOW_STATE.RACE_FINISHED) {
+        this.raceSession.pause();
+        this.screens.show();
       }
     });
 
@@ -197,6 +215,7 @@ export class Game {
       const uiState = {
         ...state,
         profile: this.profile,
+        aiCrashes: this.aiDriver.crashes,
         resultData: {
           trackName:       this.track.name,
           trackId:         state.selectedTrack,
@@ -245,6 +264,7 @@ export class Game {
     this.applyModeRules();
     this.spawnCarAtTrackStart();
     this.aiDriver.reset();
+    this.aiDriver.setStartLineOffset(1.2);
     this.playerProgress.reset();
     this.finalResult = null;
     this.driftPointsRun = 0;
@@ -290,6 +310,15 @@ export class Game {
     });
     this.profile = rewardState.profile;
     this.finalResult.rewards = rewardState.reward;
+    
+    // Trigger confetti and celebratory sounds on finish
+    this.confetti.trigger(this.car.position);
+    if (position === "P1/2") {
+      this.audio.playFinishFanfare();
+    } else {
+      this.audio.playLapComplete();
+    }
+    
     this.stateStore.setFlow(GAME_FLOW_STATE.RACE_FINISHED);
     this.stateStore.setUIScreen("RESULTS");
   }
@@ -297,6 +326,18 @@ export class Game {
   getRacePositionLabel() {
     const playerValue = this.playerProgress.getProgressValue();
     const aiValue = this.aiDriver.getProgressValue();
+    const playerFinished = this.playerProgress.finished;
+    const aiFinished = this.aiDriver.finished;
+
+    // If both finished, whoever finished first wins
+    if (playerFinished && aiFinished) {
+      return playerValue >= aiValue ? "P1/2" : "P2/2";
+    }
+    // If only player finished, player is first
+    if (playerFinished) return "P1/2";
+    // If only AI finished, player is second
+    if (aiFinished) return "P2/2";
+    // During race, higher progress wins
     return playerValue >= aiValue ? "P1/2" : "P2/2";
   }
 
@@ -385,6 +426,17 @@ export class Game {
     this.raceSession.update(dt);
     this.environment.update(dt, this.car.position);
 
+    if (latestState.flow === GAME_FLOW_STATE.RACE_PAUSED) {
+      // Show pause menu but keep updating visuals
+      this.stateStore.setUIScreen("PAUSE");
+      this.environment.update(dt, this.car.position);
+      this.updateHeadlights();
+      this.postProcessing.update(dt, { speed: 0, boostActive: false }, this.environment.getRuntimeModifiers());
+      this.minimap.update(this.car.position, this.aiDriver.mesh.position);
+      this.input.endFrame();
+      return;
+    }
+
     if (latestState.flow === GAME_FLOW_STATE.RACE_ACTIVE) {
       this.driftSystem.update(dt, {
         driftHeld: controls.drift,
@@ -397,16 +449,37 @@ export class Game {
       if (telemetry.boostStarted) {
         this.cameraRig.onBoostStart();
         this.postProcessing.triggerBoostFlash();
+        this.audio.playBoostSound();
+      }
+
+      // Play engine sound based on RPM
+      if (telemetry.speed > 1) {
+        this.audio.playEngineSound(telemetry.rpmNorm ?? 0);
+      }
+
+      // Play drift sound
+      if (telemetry.driftVisual && telemetry.driftVisual > 0.3) {
+        this.audio.playDriftSound(telemetry.driftVisual);
       }
 
       const boundaryInfo = this.boundarySystem.enforce(this.car);
       if (boundaryInfo.hitWall && boundaryInfo.impact > 0.1) {
         this.cameraRig.onCollision(boundaryInfo.impact);
+        this.audio.playImpactSound(boundaryInfo.impact);
       }
       this.updateHeadlights();
       this.aiDriver.update(dt, this.raceSession.lapCount);
+      
+      // Check for AI crash detection
+      this.checkCollisions();
+      
       this.playerProgress.update(this.car.position, telemetry.speed);
       this.driftPointsRun += Math.abs(telemetry.slipAngle ?? 0) * telemetry.speed * dt * 22;
+
+      // Play sound for lap completion
+      if (this.playerProgress.justFinished && !this.finalResult) {
+        this.audio.playLapComplete();
+      }
 
       if (this.playerProgress.justFinished || this.aiDriver.finished) {
         this.finalizeRace();
@@ -416,6 +489,7 @@ export class Game {
       this.speedLines.update(dt, Math.min(1, telemetry.speed / 62), telemetry.boostActive);
       this.lightTrails.update(this.car, telemetry);
       this.driftSmoke.update(dt, this.car, telemetry);
+      this.confetti.update(dt);
       this.postProcessing.update(dt, telemetry, this.environment.getRuntimeModifiers());
 
       this.updateHUD({
@@ -428,6 +502,7 @@ export class Game {
       this.minimap.update(this.car.position, this.aiDriver.mesh.position);
     } else {
       this.updateHeadlights();
+      this.confetti.update(dt);
       this.postProcessing.update(dt, {
         speed: 0,
         boostActive: false
@@ -508,10 +583,52 @@ export class Game {
     this.stateStore.setUIScreen("GARAGE");
   }
 
+  checkCollisions() {
+    // Check distance between player and AI cars
+    const playerPos = this.car.position;
+    const aiPos = this.aiDriver.mesh.position;
+    const distance = playerPos.distanceTo(aiPos);
+    const minDistance = 2.5; // Combined car radius
+    
+    if (distance < minDistance) {
+      // Collision detected!
+      this.aiDriver.recordCrash();
+      this.audio.playImpactSound(0.8); // Loud crash
+      
+      // Check if AI crashed 5 times = game over
+      if (this.aiDriver.crashes >= 5) {
+        this.handleGameOver(); // Player wins by crashing AI
+      }
+    }
+  }
+
+  handleGameOver() {
+    // AI crashed 5+ times, player wins
+    this.finalResult = {
+      position: "P1/2",
+      time: this.raceSession.elapsedTime,
+      rewards: { coins: 500, cash: 250, xp: 300 },
+      leaderboard: [
+        { name: "Player", time: this.raceSession.elapsedTime }
+      ],
+      leaderboardRank: 1
+    };
+    this.finalResult.rewards = this.finalResult.rewards || { coins: 0, cash: 0, xp: 0 };
+    this.confetti.trigger(this.car.position);
+    this.audio.playFinishFanfare();
+    this.stateStore.setFlow(GAME_FLOW_STATE.RACE_FINISHED);
+    this.stateStore.setUIScreen("RESULTS");
+  }
+
   applyEnvironmentModifiers() {
     const mods = this.environment.getRuntimeModifiers();
     this.car.setSurfaceModifiers(mods);
     this.track.applyEnvironmentModifiers(mods);
+  }
+
+  leaveRace() {
+    this.stateStore.setFlow(GAME_FLOW_STATE.BOOT);
+    this.stateStore.setUIScreen("HOME");
   }
 
   render() {

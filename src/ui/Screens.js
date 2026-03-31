@@ -18,14 +18,14 @@ export class Screens {
     onOpenModes, onOpenTracks, onOpenCareer, onOpenMultiplayer,
     onClosePanel, onSelectTrack, onSelectAI, onSelectCar, onBuyCar,
     onSelectMode, onSelectDriftAssist, onReplay, onSelectEnvironment,
-    getEnvironmentOptions, onOpenLeaderboard, getLeaderboard
+    getEnvironmentOptions, onOpenLeaderboard, getLeaderboard, playUISound
   }) {
     this.callbacks = {
       onBootFinished, onStartRace, onOpenGarage, onOpenSettings,
       onOpenModes, onOpenTracks, onOpenCareer, onOpenMultiplayer,
       onClosePanel, onSelectTrack, onSelectAI, onSelectCar, onBuyCar,
       onSelectMode, onSelectDriftAssist, onReplay, onSelectEnvironment,
-      getEnvironmentOptions, onOpenLeaderboard,
+      getEnvironmentOptions, onOpenLeaderboard, playUISound,
       getLeaderboard: getLeaderboard ?? (() => [])
     };
 
@@ -52,6 +52,7 @@ export class Screens {
       const actionEl = e.target.closest("[data-action]");
       if (actionEl) {
         this.playUiTone(820, 0.016);
+        this.callbacks.playUISound?.();
         const action = actionEl.getAttribute("data-action");
         if (action === "skip-boot")        this.callbacks.onBootFinished();
         if (action === "start-race")       this.callbacks.onStartRace();
@@ -64,6 +65,8 @@ export class Screens {
         if (action === "open-leaderboard") this.callbacks.onOpenLeaderboard();
         if (action === "close-panel")      this.callbacks.onClosePanel();
         if (action === "replay")           this.callbacks.onReplay();
+        if (action === "resume-race")      this.callbacks.onResume?.();
+        if (action === "leave-race")       this.callbacks.onLeaveRace?.();
       }
 
       // Car card selection / unlock
@@ -119,15 +122,16 @@ export class Screens {
       return;
     }
     if (state.uiScreen === "LOADING") { this.renderLoading(); return; }
-    if (state.uiScreen === "HOME")         this.renderHome(state);
-    if (state.uiScreen === "GARAGE")       this.renderGarage(state);
-    if (state.uiScreen === "MODE_SELECT")  this.renderModeSelect(state);
-    if (state.uiScreen === "TRACK_SELECT") this.renderTrackSelect(state);
-    if (state.uiScreen === "SETTINGS")     this.renderSettings(state);
-    if (state.uiScreen === "CAREER")       this.renderCareer(state);
-    if (state.uiScreen === "MULTIPLAYER")  this.renderMultiplayer(state);
-    if (state.uiScreen === "LEADERBOARD")  this.renderLeaderboard(state);
-    if (state.uiScreen === "RESULTS")      this.renderResults(state.resultData ?? {});
+    if (state.uiScreen === "PAUSE")       { this.renderPause(state); return; }
+    if (state.uiScreen === "HOME")         { this.renderHome(state); return; }
+    if (state.uiScreen === "GARAGE")       { this.renderGarage(state); return; }
+    if (state.uiScreen === "MODE_SELECT")  { this.renderModeSelect(state); return; }
+    if (state.uiScreen === "TRACK_SELECT") { this.renderTrackSelect(state); return; }
+    if (state.uiScreen === "SETTINGS")     { this.renderSettings(state); return; }
+    if (state.uiScreen === "CAREER")       { this.renderCareer(state); return; }
+    if (state.uiScreen === "MULTIPLAYER")  { this.renderMultiplayer(state); return; }
+    if (state.uiScreen === "LEADERBOARD")  { this.renderLeaderboard(state); return; }
+    if (state.uiScreen === "RESULTS")      { this.renderResults(state.resultData ?? {}); return; }
   }
 
   // ── Boot ──────────────────────────────────────────────────────────────────
@@ -214,7 +218,6 @@ export class Screens {
             <div class="pill pill-coin"><span class="pill-icon">◈</span> ${Math.round(profile.coins).toLocaleString()}</div>
             <div class="pill pill-cash"><span class="pill-icon">$</span> ${Math.round(profile.cash).toLocaleString()}</div>
           </div>
-          <button class="btn-exit" data-action="close-panel">✕ EXIT</button>
         </div>
 
         <div class="menu-body">
@@ -575,6 +578,26 @@ export class Screens {
         <div class="screen-actions two-col">
           <button class="btn-secondary" data-action="close-panel">← BACK</button>
           <button class="btn-primary"   data-action="start-race">▶ RACE NOW</button>
+        </div>
+      </div>
+    `;
+  }
+
+  // ── Pause ────────────────────────────────────────────────────────────────
+
+  renderPause(state) {
+    const aiCrashes = state.aiCrashes ?? 0;
+    this.root.innerHTML = `
+      <div class="pause-overlay">
+        <div class="screen-card pause-card">
+          <h2 style="font-size:32px; margin-bottom:20px; text-align:center; color:#16d8ff">GAME PAUSED</h2>
+          <div style="text-align:center; margin-bottom:16px; color:#aad6ff; font-size:14px;">
+            <div>Opponent Crashes: <strong style="color:#ff5da2">${aiCrashes}/5</strong></div>
+          </div>
+          <div class="screen-actions" style="flex-direction:column; gap:12px;">
+            <button class="btn-primary" data-action="resume-race" style="width:100%; padding:14px">▶ RESUME RACE</button>
+            <button class="btn-secondary" data-action="leave-race" style="width:100%; padding:14px">✕ LEAVE GAME</button>
+          </div>
         </div>
       </div>
     `;

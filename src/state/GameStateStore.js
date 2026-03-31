@@ -87,4 +87,9 @@ export class GameStateStore {
     this.state = { ...this.state, environmentPreset: presetId };
     this.eventBus.emit("environment:changed", this.state);
   }
+
+  setAICrashes(count) {
+    this.state = { ...this.state, aiCrashes: count };
+    this.eventBus.emit("ai-crashes:changed", this.state);
+  }
 }

@@ -65,6 +65,7 @@ export class Track {
     this.buildRoad();
     this.buildKerbs();
     this.buildCenterLine();
+    this.buildStartFinishLines();
     this.buildWalls();
     this.buildCheckpointMarkers();
     this.buildTrackArchitecture();
@@ -142,6 +143,8 @@ export class Track {
     });
     const roadMesh = new THREE.Mesh(roadGeo, this.roadMat);
     roadMesh.receiveShadow = true;
+    roadMesh.castShadow = false;
+    roadMesh.frustumCulled = false;
     this.group.add(roadMesh);
   }
 
@@ -169,6 +172,7 @@ export class Track {
         metalness: 0.1
       })
     );
+    leftKerb.frustumCulled = false;
     const rightKerb = new THREE.Mesh(
       makeRibbon(rightOuter, rightInner, 0.08),
       new THREE.MeshStandardMaterial({
@@ -179,6 +183,7 @@ export class Track {
         metalness: 0.1
       })
     );
+    rightKerb.frustumCulled = false;
     this.group.add(leftKerb);
     this.group.add(rightKerb);
   }
@@ -195,6 +200,7 @@ export class Track {
 
     const instMesh = new THREE.InstancedMesh(dashGeo, dashMat, indices.length);
     instMesh.receiveShadow = true;
+    instMesh.frustumCulled = false;
 
     const mtx  = new THREE.Matrix4();
     const pos  = new THREE.Vector3();
@@ -215,6 +221,47 @@ export class Track {
     this.group.add(instMesh);
   }
 
+  buildStartFinishLines() {
+    // START LINE (at index 0)
+    const startIdx = 0;
+    const startPoint = this.centerline[startIdx];
+    const startTangent = this.tangents[startIdx];
+    const startSide = this.sides[startIdx];
+    const startHeading = Math.atan2(startTangent.x, startTangent.z);
+
+    const startLineGeo = new THREE.BoxGeometry(this.width + 2.2, 0.08, 0.35);
+    const startLineMat = new THREE.MeshStandardMaterial({
+      color: 0x00ff00,
+      emissive: 0x00ff00,
+      emissiveIntensity: 1.4,
+      roughness: 0.1,
+      metalness: 0.8
+    });
+    const startLine = new THREE.Mesh(startLineGeo, startLineMat);
+    startLine.position.copy(startPoint).setY(startPoint.y + 0.05);
+    startLine.rotation.y = startHeading;
+    this.group.add(startLine);
+
+    // FINISH LINE (at index ~90% around the track)
+    const finishIdx = Math.floor(this.samples * 0.88);
+    const finishPoint = this.centerline[finishIdx];
+    const finishTangent = this.tangents[finishIdx];
+    const finishHeading = Math.atan2(finishTangent.x, finishTangent.z);
+
+    const finishLineGeo = new THREE.BoxGeometry(this.width + 2.2, 0.08, 0.35);
+    const finishLineMat = new THREE.MeshStandardMaterial({
+      color: 0xff0000,
+      emissive: 0xff0000,
+      emissiveIntensity: 1.4,
+      roughness: 0.1,
+      metalness: 0.8
+    });
+    const finishLine = new THREE.Mesh(finishLineGeo, finishLineMat);
+    finishLine.position.copy(finishPoint).setY(finishPoint.y + 0.05);
+    finishLine.rotation.y = finishHeading;
+    this.group.add(finishLine);
+  }
+
   buildWalls() {
     const wallHeight = 2.2;
     const leftTop = this.leftOuter.map((p) => p.clone().setY(p.y + wallHeight));
@@ -231,15 +278,25 @@ export class Track {
       metalness: 0.32,
       side: THREE.DoubleSide
     });
-    this.group.add(new THREE.Mesh(leftWallGeo, this.wallBaseMat));
-    this.group.add(new THREE.Mesh(rightWallGeo, this.wallBaseMat.clone()));
+    const leftWallMesh = new THREE.Mesh(leftWallGeo, this.wallBaseMat);
+    leftWallMesh.frustumCulled = false;
+    this.group.add(leftWallMesh);
+    const rightWallMesh = new THREE.Mesh(rightWallGeo, this.wallBaseMat.clone());
+    rightWallMesh.frustumCulled = false;
+    this.group.add(rightWallMesh);
 
-    // Neon guard strips on both sides so walls read clearly at night.
+    // Neon guard strips on both sides with wrap-around for continuity
     const stripH = 0.2;
     const leftStripA = this.leftOuter.map((p) => p.clone().setY(p.y + 1.3));
     const leftStripB = this.leftOuter.map((p) => p.clone().setY(p.y + 1.3 + stripH));
     const rightStripA = this.rightOuter.map((p) => p.clone().setY(p.y + 1.3));
     const rightStripB = this.rightOuter.map((p) => p.clone().setY(p.y + 1.3 + stripH));
+
+    // Add wrap-around point for continuity
+    leftStripA.push(leftStripA[0].clone());
+    leftStripB.push(leftStripB[0].clone());
+    rightStripA.push(rightStripA[0].clone());
+    rightStripB.push(rightStripB[0].clone());
 
     const leftStrip = new THREE.Mesh(
       makeRibbon(leftStripA, leftStripB),

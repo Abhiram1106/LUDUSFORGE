@@ -16,26 +16,26 @@ export class CarController {
     this.variant = CAR_VARIANTS.GT;
 
     this.params = {
-      maxForwardSpeed: 62,
-      maxReverseSpeed: 16,
-      acceleration: 28,
-      brakeForce: 92,
-      coastDamping: 0.988,
-      reverseAcceleration: 22,
-      steerSmooth: 0.17,
-      wheelBase: 2.45,
-      maxSteerLowSpeedDeg: 30,
-      maxSteerHighSpeedDeg: 11.4,
-      lateralFrictionBase: 10.2,
-      headingStability: 2.8,
-      throttleRampUp: 0.85,
-      throttleRampDown: 2.4,
-      shiftDelay: 0.18,
-      gearRatios: [2.9, 2.1, 1.55, 1.22, 1.0],
-      gearSpeedThresholds: [11, 22, 34, 46],
-      dragCoefficient: 0.012,
-      downforceFactor: 0.42,
-      steerResponseExponent: 1.35
+      maxForwardSpeed: 85,
+      maxReverseSpeed: 20,
+      acceleration: 45,
+      brakeForce: 120,
+      coastDamping: 0.92,
+      reverseAcceleration: 35,
+      steerSmooth: 0.22,
+      wheelBase: 2.65,
+      maxSteerLowSpeedDeg: 35,
+      maxSteerHighSpeedDeg: 8.5,
+      lateralFrictionBase: 14.5,
+      headingStability: 3.8,
+      throttleRampUp: 1.2,
+      throttleRampDown: 3.2,
+      shiftDelay: 0.15,
+      gearRatios: [3.2, 2.4, 1.8, 1.4, 1.0],
+      gearSpeedThresholds: [12, 26, 40, 55],
+      dragCoefficient: 0.018,
+      downforceFactor: 0.65,
+      steerResponseExponent: 1.25
     };
     this.baseParams = { ...this.params };
     this.applyVariantTuning();
@@ -96,7 +96,9 @@ export class CarController {
         const launchFactor = 0.35 + clamp01(Math.abs(this.speed) / 14) * 0.65;
         const gearBoost = this.params.gearRatios[this.currentGear - 1];
         const accelCurve = 1 - Math.pow(speedRatio, 1.35);
-        const power = this.params.acceleration * launchFactor * this.throttleState * gearBoost * 0.45;
+        // Boost provides additional acceleration force
+        const boostForce = this.driftSystem.boostActive ? 12 : 0;
+        const power = (this.params.acceleration + boostForce) * launchFactor * this.throttleState * gearBoost * 0.45;
         this.speed += power * accelCurve * dt;
       }
     } else if (brake > 0) {

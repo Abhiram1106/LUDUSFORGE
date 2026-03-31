@@ -72,7 +72,9 @@ export class DriftSystem {
   }
 
   getBoostMultiplier() {
-    return this.boostActive ? 1.45 : 1;
+    if (!this.boostActive) return 1.0;
+    // Gradual acceleration boost - not instant max speed
+    return 1.2 + Math.sin(Date.now() * 0.01) * 0.15;
   }
 
   reset() {

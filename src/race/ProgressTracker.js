@@ -29,7 +29,8 @@ export class ProgressTracker {
       this.passedInLap += 1;
     }
 
-    const crossedStart = this.lastIndex > this.track.samples * 0.88 && index < this.track.samples * 0.12;
+    // Detect crossing the start line at the beginning of track (not finish line at 88%)
+    const crossedStart = this.lastIndex > this.track.samples * 0.92 && index < this.track.samples * 0.08;
     const checkpointGateValid = this.passedInLap >= this.checkpointIndices.length;
     if (!this.finished && speed > 3 && crossedStart && checkpointGateValid) {
       this.currentLap += 1;
